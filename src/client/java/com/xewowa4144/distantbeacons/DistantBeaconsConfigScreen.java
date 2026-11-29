@@ -28,23 +28,27 @@ public final class DistantBeaconsConfigScreen extends Screen {
     // Build the five linear sliders and the Done/Reset controls.
     protected void init() {
         int centerX = width / 2;
-        int startY = Math.max(40, height / 2 - 105);
-        int sliderWidth = Math.min(360, width - 80);
+        // Always the compact layout: sliders sit close together (20px tall + 4px gap), and the
+        // whole block is centred, so every option stays reachable at any GUI scale.
+        int rowGap = 24;
+        int contentHeight = 4 * rowGap + 70;
+        int startY = Math.max(30, (height - contentHeight) / 2);
+        int sliderWidth = Math.max(120, Math.min(360, width - 40));
         int sliderX = centerX - sliderWidth / 2;
 
         widthDivisor = slider(sliderX, startY, sliderWidth,
             "Width distance divisor", DistantBeaconsConfig.widthDivisor, 1, 256,
             value -> DistantBeaconsConfig.widthDivisor = (float) value);
-        widthMax = slider(sliderX, startY + 58, sliderWidth,
+        widthMax = slider(sliderX, startY + rowGap, sliderWidth,
             "Width maximum multiplier", DistantBeaconsConfig.widthMax, 1, 16384,
             value -> DistantBeaconsConfig.widthMax = (float) value);
-        cullDistance = slider(sliderX, startY + 116, sliderWidth,
+        cullDistance = slider(sliderX, startY + rowGap * 2, sliderWidth,
             "Camera cull distance", DistantBeaconsConfig.cullDistance, 1024, 1048576,
             value -> DistantBeaconsConfig.cullDistance = (float) value);
-        beamHeight = slider(sliderX, startY + 174, sliderWidth,
+        beamHeight = slider(sliderX, startY + rowGap * 3, sliderWidth,
             "Beam height", DistantBeaconsConfig.beamHeight, 2048, 2000000,
             value -> DistantBeaconsConfig.beamHeight = (float) value);
-        beamDepth = slider(sliderX, startY + 232, sliderWidth,
+        beamDepth = slider(sliderX, startY + rowGap * 4, sliderWidth,
             "Beam depth", DistantBeaconsConfig.beamDepth, 0, 2000000,
             value -> DistantBeaconsConfig.beamDepth = (float) value);
 
@@ -54,11 +58,18 @@ public final class DistantBeaconsConfigScreen extends Screen {
         addRenderableWidget(beamHeight);
         addRenderableWidget(beamDepth);
 
+        int managerY = startY + rowGap * 4 + 24;
+        int managerWidth = Math.min(210, width - 30);
+        addRenderableWidget(Button.builder(Component.literal("Beacon Manager"), button -> minecraft.gui.setScreen(new BeaconManagerScreen(this)))
+            .bounds(centerX - managerWidth / 2, managerY, managerWidth, 20).build());
+
+        int buttonY = managerY + 26;
+        int buttonWidth = Math.min(100, (width - 40) / 2);
         addRenderableWidget(Button.builder(Component.literal("Done"), button -> saveAndClose())
-            .bounds(centerX - 105, startY + 290, 100, 20)
+            .bounds(centerX - buttonWidth - 5, buttonY, buttonWidth, 20)
             .build());
         addRenderableWidget(Button.builder(Component.literal("Reset"), button -> resetFields())
-            .bounds(centerX + 5, startY + 290, 100, 20)
+            .bounds(centerX + 5, buttonY, buttonWidth, 20)
             .build());
     }
 
@@ -88,12 +99,20 @@ public final class DistantBeaconsConfigScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         graphics.centeredText(font, title, width / 2, 18, 0xFFFFFFFF);
-        graphics.centeredText(font,
-            Component.literal("Lower divisor = thicker sooner • Higher maximum = thicker at extreme distance"),
-            width / 2, 32, 0xFFAAAAAA);
-        graphics.centeredText(font,
-            Component.literal("Cull distance = visibility range • Height = above • Depth = below"),
-            width / 2, 46, 0xFFAAAAAA);
+
+        // The two help lines show whenever there is room above the first slider, which is
+        // also the case at GUI scale 4, as long as each line fits the window width.
+        int startY = Math.max(30, (height - (4 * 24 + 70)) / 2);
+        if (startY >= 52) {
+            Component first = Component.literal("Lower divisor = thicker sooner • Higher maximum = thicker at extreme distance");
+            Component second = Component.literal("Cull distance = visibility range • Height = above • Depth = below");
+            if (font.width(first) + 8 <= width) {
+                graphics.centeredText(font, first, width / 2, 30, 0xFFAAAAAA);
+            }
+            if (font.width(second) + 8 <= width) {
+                graphics.centeredText(font, second, width / 2, 41, 0xFFAAAAAA);
+            }
+        }
     }
 
     @Override

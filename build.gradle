@@ -42,7 +42,7 @@ dependencies {
     // Optional Mod Menu dependency: compile-time only, never bundled.
     compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
     // Optional Voxy API/classes for the shader-specific render pass. Never bundled.
-    compileOnly "maven.modrinth:fxxUqruK:LzyXnE51"
+    compileOnly "maven.modrinth:fxxUqruK:iIrM8ZKQ"
 }
 
 def modVersion = project.version

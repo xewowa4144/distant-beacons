@@ -29,6 +29,10 @@ public final class BeaconBeamRenderer {
         }
     }
 
+    public static void remove(BeaconBeamPayload payload) {
+        BEAMS.remove(new BeaconKey(payload.dimension(), payload.x(), payload.y(), payload.z()));
+    }
+
     public static void clear() {
         BEAMS.clear();
     }
@@ -64,114 +68,103 @@ public final class BeaconBeamRenderer {
         boolean voxyRenderingActive = VoxySupport.isRenderingEnabled();
         boolean shadersActive = ShaderDetector.isShaderPackInUse();
 
-        // Voxy has its own proven custom-beam pass. Only hand rendering over to
-        // Voxy when Voxy is actually rendering LODs. If Voxy is installed but
-        // disabled in its config, the normal custom-beam path below must remain
-        // active so Iris users still see distant beams.
-        if (voxyRenderingActive && shadersActive) {
-            return;
-        }
-
         String currentDimension = minecraft.level.dimension().identifier().toString();
         var cameraPos = context.gameRenderer().mainCamera().position();
-        long gameTime = minecraft.level.getGameTime();
         PoseStack poseStack = context.poseStack();
 
-        // Iris + no Voxy: use a shader-compatible entity pipeline with vanilla's
-        // white texture. DEBUG_QUADS is not reliable under Iris 26.x because Iris
-        // may not provide an override for minecraft:pipeline/debug_quads.
         for (BeaconBeamPayload beam : BEAMS.values()) {
-            if (!beam.dimension().equals(currentDimension)) {
+            boolean nearby = isWithinPlayerRenderDistance(beam, cameraPos.x, cameraPos.z);
+            if (!beam.active() || !beam.dimension().equals(currentDimension)) {
                 continue;
             }
-            if (isWithinPlayerRenderDistance(beam, cameraPos.x, cameraPos.z)) {
+
+            // Real Minecraft beacons use vanilla rendering at every distance when
+            // shaders are disabled. This preserves vanilla beam color/alpha instead
+            // of routing a real beacon through the distant custom geometry pipeline.
+            // Fake/manual beacons have no block entity, so they need our fallback.
+            boolean useVanillaBeam = beam.realBeam()
+                ? (nearby || !shadersActive)
+                : !shadersActive;
+
+            // With Voxy + shaders, Voxy's own pass renders distant beams. Keep the
+            // nearby path here: fake beams still need a client-side fallback.
+            if (!nearby && voxyRenderingActive && shadersActive) {
                 continue;
             }
 
             double dx = beam.x() + 0.5D - cameraPos.x;
             double dz = beam.z() + 0.5D - cameraPos.z;
             double horizontalDistance = Math.sqrt(dx * dx + dz * dz);
-
-            float distantWidthScale = Math.max(
-                1.0F,
-                Math.min(
-                    DistantBeaconsConfig.widthMax,
-                    (float) horizontalDistance / DistantBeaconsConfig.widthDivisor
-                )
-            );
+            float distantWidthScale = nearby ? 1.0F : Math.max(1.0F, Math.min(
+                DistantBeaconsConfig.widthMax,
+                (float) horizontalDistance / DistantBeaconsConfig.widthDivisor
+            ));
             float solidRadius = BeaconRenderer.SOLID_BEAM_RADIUS * distantWidthScale;
             float glowRadius = BeaconRenderer.BEAM_GLOW_RADIUS * distantWidthScale;
 
             poseStack.pushPose();
-            // Vanilla BeaconRenderer geometry is already centered around the
-            // block origin. The custom square geometry is centered at +0.5/+0.5.
-            // Keep the two coordinate conventions separate so the normal
-            // (no-shader) beam stays centered on the beacon block.
-            double renderX = beam.x() - cameraPos.x;
-            double renderZ = beam.z() - cameraPos.z;
-            if (shadersActive) {
-                renderX += 0.5D;
-                renderZ += 0.5D;
-            }
-            poseStack.translate(renderX, beam.y() - cameraPos.y, renderZ);
-
-            if (shadersActive) {
+            if (useVanillaBeam) {
+                // BeaconRenderer supplies its own block-center offset.
+                poseStack.translate(beam.x() - cameraPos.x,
+                    beam.y() - cameraPos.y, beam.z() - cameraPos.z);
+                submitVanillaBeam(context, poseStack, beam, minecraft.level.getGameTime(),
+                    solidRadius, glowRadius);
+            } else {
+                // Custom geometry is required for fake beams under shaders, and
+                // remains the distant fallback for shader-rendered beams.
+                poseStack.translate(beam.x() + 0.5D - cameraPos.x,
+                    beam.y() - cameraPos.y, beam.z() + 0.5D - cameraPos.z);
                 context.submitNodeCollector().submitCustomGeometry(
                     poseStack,
                     RenderTypes.lightning(),
                     (pose, consumer) -> renderFakeBeam(pose, consumer, beam, solidRadius, glowRadius)
                 );
-            } else {
-                int beamStart = 0;
-                var sections = beam.sections();
-                for (int i = 0; i < sections.size(); i++) {
-                    BeaconBeamPayload.Section section = sections.get(i);
-                    int height = section.height();
-                    if (i == sections.size() - 1) {
-                        height = Math.max(1, Math.round(DistantBeaconsConfig.beamHeight) - beamStart);
-                    }
-                    if (height <= 0) {
-                        continue;
-                    }
-
-                    BeaconRenderer.submitBeaconBeam(
-                        poseStack,
-                        context.submitNodeCollector(),
-                        BeaconRenderer.BEAM_LOCATION,
-                        1.0F,
-                        (float) gameTime,
-                        beamStart,
-                        height,
-                        section.color(),
-                        solidRadius,
-                        glowRadius
-                    );
-                    beamStart += height;
-                }
             }
+            poseStack.popPose();
+        }
+    }
 
-            if (!shadersActive) {
-                int depth = Math.round(DistantBeaconsConfig.beamDepth);
-                if (depth > 0 && !beam.sections().isEmpty()) {
-                    BeaconBeamPayload.Section section = beam.sections().get(beam.sections().size() - 1);
-                    poseStack.pushPose();
-                    poseStack.translate(0.0D, -depth, 0.0D);
-                    BeaconRenderer.submitBeaconBeam(
-                        poseStack,
-                        context.submitNodeCollector(),
-                        BeaconRenderer.BEAM_LOCATION,
-                        1.0F,
-                        (float) gameTime,
-                        0,
-                        depth,
-                        section.color(),
-                        solidRadius,
-                        glowRadius
-                    );
-                    poseStack.popPose();
-                }
-            }
+    private static void submitVanillaBeam(LevelRenderContext context, PoseStack poseStack,
+                                          BeaconBeamPayload beam, long gameTime,
+                                          float solidRadius, float glowRadius) {
+        int beamStart = 0;
+        for (int i = 0; i < beam.sections().size(); i++) {
+            BeaconBeamPayload.Section section = beam.sections().get(i);
+            int height = i == beam.sections().size() - 1
+                ? Math.max(1, Math.round(DistantBeaconsConfig.beamHeight) - beamStart)
+                : Math.max(1, section.height());
+            BeaconRenderer.submitBeaconBeam(
+                poseStack,
+                context.submitNodeCollector(),
+                BeaconRenderer.BEAM_LOCATION,
+                1.0F,
+                (float) gameTime,
+                beamStart,
+                height,
+                section.color(),
+                solidRadius,
+                glowRadius
+            );
+            beamStart += height;
+        }
 
+        int depth = Math.round(DistantBeaconsConfig.beamDepth);
+        if (depth > 0 && !beam.sections().isEmpty()) {
+            BeaconBeamPayload.Section section = beam.sections().get(beam.sections().size() - 1);
+            poseStack.pushPose();
+            poseStack.translate(0.0D, -depth, 0.0D);
+            BeaconRenderer.submitBeaconBeam(
+                poseStack,
+                context.submitNodeCollector(),
+                BeaconRenderer.BEAM_LOCATION,
+                1.0F,
+                (float) gameTime,
+                0,
+                depth,
+                section.color(),
+                solidRadius,
+                glowRadius
+            );
             poseStack.popPose();
         }
     }
@@ -237,12 +230,15 @@ public final class BeaconBeamRenderer {
                                   float cx, float cy, float cz,
                                   float dx, float dy, float dz,
                                   float r, float g, float b, float a) {
+        // Reverse the previous inward-facing winding. The outward-facing
+        // winding is required because the normal Minecraft render pipeline
+        // performs back-face culling; otherwise only the far two walls show.
         vertex(out, pose, ax, ay, az, r, g, b, a, 0.0F, 0.0F);
+        vertex(out, pose, cx, cy, cz, r, g, b, a, 1.0F, 1.0F);
         vertex(out, pose, bx, by, bz, r, g, b, a, 1.0F, 0.0F);
-        vertex(out, pose, cx, cy, cz, r, g, b, a, 1.0F, 1.0F);
         vertex(out, pose, ax, ay, az, r, g, b, a, 0.0F, 0.0F);
-        vertex(out, pose, cx, cy, cz, r, g, b, a, 1.0F, 1.0F);
         vertex(out, pose, dx, dy, dz, r, g, b, a, 0.0F, 1.0F);
+        vertex(out, pose, cx, cy, cz, r, g, b, a, 1.0F, 1.0F);
     }
 
     private static void vertex(VertexConsumer out, PoseStack.Pose pose,

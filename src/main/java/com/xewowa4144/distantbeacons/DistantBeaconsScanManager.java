@@ -6,11 +6,13 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BeaconBeamOwner;
 import net.minecraft.world.level.block.entity.BeaconBlockEntity;
@@ -35,6 +37,8 @@ public final class DistantBeaconsScanManager {
     private static final Set<BeaconKey> activeBeacons = new HashSet<>();
     private static final Map<BeaconKey, List<BeaconBeamPayload.Section>> lastBeamSections = new HashMap<>();
     private static final Map<UUID, ResourceKey<Level>> lastPlayerDimensions = new HashMap<>();
+    // Last observed state of the block above each beacon (see BeaconBeamPayload#glassState).
+    private static final Map<BeaconKey, Integer> glassStates = new HashMap<>();
 
     private DistantBeaconsScanManager() {}
 
@@ -45,6 +49,7 @@ public final class DistantBeaconsScanManager {
         activeBeacons.clear();
         lastBeamSections.clear();
         lastPlayerDimensions.clear();
+        glassStates.clear();
 
         savedData = server.getDataStorage().computeIfAbsent(BeaconSavedData.TYPE);
         loadSavedRegistry();
@@ -83,6 +88,7 @@ public final class DistantBeaconsScanManager {
                 activeBeacons.clear();
                 lastBeamSections.clear();
                 lastPlayerDimensions.clear();
+                glassStates.clear();
             }
         });
     }
@@ -121,7 +127,7 @@ public final class DistantBeaconsScanManager {
             return;
         }
 
-        for (BeaconCandidate candidate : knownBeacons.values()) {
+        for (BeaconCandidate candidate : new ArrayList<>(knownBeacons.values())) {
             ServerLevel level = findLevel(candidate.dimension().identifier().toString());
             if (level == null) {
                 continue;
@@ -182,7 +188,7 @@ public final class DistantBeaconsScanManager {
     }
 
     private static void recheckNearbyBeacons(ServerLevel level, BlockPos changedPos) {
-        for (BeaconCandidate candidate : knownBeacons.values()) {
+        for (BeaconCandidate candidate : new ArrayList<>(knownBeacons.values())) {
             if (!candidate.dimension().equals(level.dimension())) {
                 continue;
             }
@@ -213,6 +219,9 @@ public final class DistantBeaconsScanManager {
         // recreating beacon effects or pyramid logic ourselves.
         boolean active = !beacon.getBeamSections().isEmpty();
         boolean wasActive = activeBeacons.contains(key);
+        int glassState = glassStateOf(beacon);
+        Integer previousGlass = glassStates.put(key, glassState);
+        boolean glassChanged = previousGlass == null || previousGlass != glassState;
 
         if (active) {
             activeBeacons.add(key);
@@ -226,7 +235,7 @@ public final class DistantBeaconsScanManager {
                 );
             }
 
-            if (!wasActive || !sections.equals(previous)) {
+            if (!wasActive || !sections.equals(previous) || glassChanged) {
                 sendBeamUpdate(candidate, true, sections);
             }
             return;
@@ -249,15 +258,33 @@ public final class DistantBeaconsScanManager {
 
     private static void removeBeacon(BeaconKey key) {
         BeaconCandidate candidate = knownBeacons.remove(key);
-        boolean wasActive = activeBeacons.remove(key);
+        activeBeacons.remove(key);
         lastBeamSections.remove(key);
+        glassStates.remove(key);
 
         if (savedData != null) {
             savedData.remove(key.dimension().identifier().toString(), key.x(), key.y(), key.z());
         }
 
-        if (candidate != null && wasActive) {
-            sendBeamUpdate(candidate, false, List.of());
+        if (candidate != null) {
+            sendRemoval(candidate);
+        }
+    }
+
+    // Tell every player in the beacon's dimension to forget it.
+    private static void sendRemoval(BeaconCandidate candidate) {
+        if (server == null) {
+            return;
+        }
+
+        BeaconRemovedPayload payload = new BeaconRemovedPayload(
+            candidate.dimension().identifier().toString(),
+            candidate.x(), candidate.y(), candidate.z()
+        );
+        // Every modded player gets every beacon, whatever dimension they are in. The manager
+        // lists all dimensions and the renderer only draws beams of the current one.
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            BeaconNetwork.send(player, payload);
         }
     }
 
@@ -285,6 +312,17 @@ public final class DistantBeaconsScanManager {
         );
     }
 
+    // Reads the real block above a loaded beacon: 1 = not stained glass, 2 = stained glass, 0 = unknown.
+    private static int glassStateOf(BeaconBlockEntity beacon) {
+        Level level = beacon.getLevel();
+        if (level == null) {
+            return 0;
+        }
+        Block above = level.getBlockState(beacon.getBlockPos().above()).getBlock();
+        String path = BuiltInRegistries.BLOCK.getKey(above).getPath();
+        return path.endsWith("stained_glass") || path.endsWith("stained_glass_pane") ? 2 : 1;
+    }
+
     private static List<BeaconBeamPayload.Section> getBeamSections(BeaconBlockEntity beacon) {
         List<BeaconBeamPayload.Section> result = new ArrayList<>(beacon.getBeamSections().size());
         for (BeaconBeamOwner.Section section : beacon.getBeamSections()) {
@@ -304,17 +342,35 @@ public final class DistantBeaconsScanManager {
 
         BeaconBeamPayload payload = new BeaconBeamPayload(
             candidate.dimension().identifier().toString(),
-            candidate.x(), candidate.y(), candidate.z(), active, sections
+            candidate.x(), candidate.y(), candidate.z(), active, true, sections,
+            glassStates.getOrDefault(BeaconKey.of(candidate), 0)
         );
 
+        // Every modded player gets every beacon, whatever dimension they are in. The manager
+        // lists all dimensions and the renderer only draws beams of the current one.
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (player.level().dimension().equals(candidate.dimension())) {
-                BeaconNetwork.send(player, payload);
-            }
+            BeaconNetwork.send(player, payload);
         }
     }
 
-    // Send persisted active-beam data to a player after joining or changing dimensions.
+    // Send every known beacon position (any dimension, active or not) so the client can
+    // forget real beacons that are no longer in the server registry.
+    public static void sendRegistryTo(ServerPlayer player) {
+        if (server == null) {
+            return;
+        }
+
+        List<BeaconRegistryPayload.Key> keys = new ArrayList<>(knownBeacons.size());
+        for (BeaconCandidate candidate : knownBeacons.values()) {
+            keys.add(new BeaconRegistryPayload.Key(
+                candidate.dimension().identifier().toString(),
+                candidate.x(), candidate.y(), candidate.z()
+            ));
+        }
+        BeaconNetwork.send(player, new BeaconRegistryPayload(keys));
+    }
+
+    // Send persisted active-beam data for every dimension to a player after joining or changing dimensions.
     public static void sendAllActiveBeaconsTo(ServerPlayer player) {
         if (server == null) {
             return;
@@ -322,7 +378,7 @@ public final class DistantBeaconsScanManager {
 
         for (BeaconKey key : activeBeacons) {
             BeaconCandidate candidate = knownBeacons.get(key);
-            if (candidate == null || !player.level().dimension().equals(candidate.dimension())) {
+            if (candidate == null) {
                 continue;
             }
 
@@ -330,7 +386,8 @@ public final class DistantBeaconsScanManager {
             if (sections != null && !sections.isEmpty()) {
                 BeaconNetwork.send(player, new BeaconBeamPayload(
                     candidate.dimension().identifier().toString(),
-                    candidate.x(), candidate.y(), candidate.z(), true, sections
+                    candidate.x(), candidate.y(), candidate.z(), true, true, sections,
+                    glassStates.getOrDefault(key, 0)
                 ));
             }
         }

@@ -28,6 +28,14 @@ public final class DistantBeaconsConfig {
     public static float beamHeight = DEFAULT_BEAM_HEIGHT;
     public static float beamDepth = DEFAULT_BEAM_DEPTH;
 
+    // Last view chosen in the beacon manager. Remembered between openings and restarts;
+    // reset() deliberately leaves these alone since they are not rendering settings.
+    public static String managerDimension = "ALL";
+    public static String managerType = "ALL";
+    public static String managerStatus = "ALL";
+    public static String managerSortAxis = "X";
+    public static boolean managerSortDescending = false;
+
     private static final Path FILE = FabricLoader.getInstance()
         .getConfigDir()
         .resolve("distantbeacons.properties");
@@ -50,6 +58,12 @@ public final class DistantBeaconsConfig {
             cullDistance = readFloat(properties, "cull_distance", DEFAULT_CULL_DISTANCE, 1024.0F, 1048576.0F);
             beamHeight = readFloat(properties, "beam_height", DEFAULT_BEAM_HEIGHT, 2048.0F, 2000000.0F);
             beamDepth = readFloat(properties, "beam_depth", DEFAULT_BEAM_DEPTH, 0.0F, 2000000.0F);
+
+            managerDimension = readChoice(properties, "manager_dimension", "ALL", "ALL", "OVERWORLD", "NETHER", "THE END");
+            managerType = readChoice(properties, "manager_type", "ALL", "ALL", "REAL", "FAKE");
+            managerStatus = readChoice(properties, "manager_status", "ALL", "ALL", "ENABLED", "DISABLED");
+            managerSortAxis = readChoice(properties, "manager_sort_axis", "X", "X", "Y", "Z", "NAME");
+            managerSortDescending = Boolean.parseBoolean(properties.getProperty("manager_sort_descending", "false"));
         } catch (IOException | RuntimeException ignored) {
             reset();
             save();
@@ -64,6 +78,11 @@ public final class DistantBeaconsConfig {
         properties.setProperty("cull_distance", Float.toString(cullDistance));
         properties.setProperty("beam_height", Float.toString(beamHeight));
         properties.setProperty("beam_depth", Float.toString(beamDepth));
+        properties.setProperty("manager_dimension", managerDimension);
+        properties.setProperty("manager_type", managerType);
+        properties.setProperty("manager_status", managerStatus);
+        properties.setProperty("manager_sort_axis", managerSortAxis);
+        properties.setProperty("manager_sort_descending", Boolean.toString(managerSortDescending));
 
         try {
             Files.createDirectories(FILE.getParent());
@@ -82,6 +101,17 @@ public final class DistantBeaconsConfig {
         cullDistance = DEFAULT_CULL_DISTANCE;
         beamHeight = DEFAULT_BEAM_HEIGHT;
         beamDepth = DEFAULT_BEAM_DEPTH;
+    }
+
+    // An unknown or missing value falls back to the default.
+    private static String readChoice(Properties properties, String key, String fallback, String... allowed) {
+        String value = properties.getProperty(key, fallback);
+        for (String option : allowed) {
+            if (option.equals(value)) {
+                return value;
+            }
+        }
+        return fallback;
     }
 
     // Invalid, missing, or out-of-range values fall back safely to the supplied default.

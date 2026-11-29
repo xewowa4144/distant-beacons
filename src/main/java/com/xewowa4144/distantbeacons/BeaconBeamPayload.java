@@ -15,8 +15,17 @@ public record BeaconBeamPayload(
     int y,
     int z,
     boolean active,
-    List<Section> sections
+    boolean realBeam,
+    List<Section> sections,
+    // 0 = unknown, 1 = no stained glass directly on the beacon, 2 = stained glass directly on it.
+    // Decided by the server from the real world, so clients never have to guess from section heights.
+    int glassState
 ) implements CustomPacketPayload {
+    public BeaconBeamPayload(String dimension, int x, int y, int z,
+                             boolean active, boolean realBeam, List<Section> sections) {
+        this(dimension, x, y, z, active, realBeam, sections, 0);
+    }
+
     public static final Identifier ID = Identifier.fromNamespaceAndPath(
         DistantBeaconsMod.MOD_ID, "beacon_beam"
     );
@@ -38,11 +47,13 @@ public record BeaconBeamPayload(
         buf.writeInt(payload.y());
         buf.writeInt(payload.z());
         buf.writeBoolean(payload.active());
+        buf.writeBoolean(payload.realBeam());
         buf.writeVarInt(payload.sections().size());
         for (Section section : payload.sections()) {
             buf.writeInt(section.color());
             buf.writeVarInt(section.height());
         }
+        buf.writeVarInt(payload.glassState());
     }
 
     // Deserialize a beacon update received from the server.
@@ -52,12 +63,14 @@ public record BeaconBeamPayload(
         int y = buf.readInt();
         int z = buf.readInt();
         boolean active = buf.readBoolean();
+        boolean realBeam = buf.readBoolean();
         int count = buf.readVarInt();
         List<Section> sections = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             sections.add(new Section(buf.readInt(), buf.readVarInt()));
         }
-        return new BeaconBeamPayload(dimension, x, y, z, active, List.copyOf(sections));
+        int glassState = buf.readVarInt();
+        return new BeaconBeamPayload(dimension, x, y, z, active, realBeam, List.copyOf(sections), glassState);
     }
 
     public record Section(int color, int height) {}

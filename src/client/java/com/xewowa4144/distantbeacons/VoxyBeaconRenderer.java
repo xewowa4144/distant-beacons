@@ -262,12 +262,15 @@ public final class VoxyBeaconRenderer {
                                   float cx, float cy, float cz,
                                   float dx, float dy, float dz,
                                   float r, float g, float b, float a) {
+        // Keep the same outward-facing winding as the normal fake-beam
+        // renderer. Voxy currently disables culling, but this makes both
+        // rendering paths agree and avoids a latent culling regression.
         writeVertex(out, ax, ay, az, r, g, b, a);
+        writeVertex(out, cx, cy, cz, r, g, b, a);
         writeVertex(out, bx, by, bz, r, g, b, a);
-        writeVertex(out, cx, cy, cz, r, g, b, a);
         writeVertex(out, ax, ay, az, r, g, b, a);
-        writeVertex(out, cx, cy, cz, r, g, b, a);
         writeVertex(out, dx, dy, dz, r, g, b, a);
+        writeVertex(out, cx, cy, cz, r, g, b, a);
     }
 
     private static void writeVertex(FloatBuffer out, float x, float y, float z,

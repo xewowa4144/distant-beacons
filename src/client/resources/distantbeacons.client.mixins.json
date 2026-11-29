@@ -3,7 +3,10 @@
   "package": "com.xewowa4144.distantbeacons.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "CameraCullDistanceMixin"
+    "CameraCullDistanceMixin",
+    "BeaconBlockEntityDataMixin",
+    "BeaconBlockEntityTickMixin",
+    "BeaconBlockEntityRemovalMixin"
   ],
   "injectors": {
     "defaultRequire": 1
