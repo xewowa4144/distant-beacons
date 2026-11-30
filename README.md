@@ -38,9 +38,7 @@ Distant Beacons should work with all shaders out of the box, beam settings might
 
 Distant Beacons provides an in-game configuration screen through **[Mod Menu](https://modrinth.com/mod/modmenu)**.
 
-![Distant Beacons configuration](https://cdn.modrinth.com/data/cached_images/7522ec507d7cb504a0e8c63f432d61dc459b7f28_0.webp)
-
-Available settings:
+![Distant Beacons configuration](https://cdn.modrinth.com/data/EKfeICoL/images/8b2ea0c9ce4927cbb1dfbf196600e2525fe82860.png)
 
 ### Width Distance Divisor
 
@@ -63,3 +61,32 @@ Controls how far upward the remotely rendered beam extends. This can be configur
 ![Beam depth setting showcase](https://cdn.modrinth.com/data/cached_images/d9b4a798c6ee4e22f955bb5fee3c697919aa9006.gif)
 
 Controls how far downward the remotely rendered beam extends below the beacon. This is useful when viewing beacons from extreme distances where the terrain around the beacon is not loaded. 
+
+## Distant Beacons Manager
+
+![Distant Beacons Manager](https://cdn.modrinth.com/data/EKfeICoL/images/1f9ed9ae03539142ddd74da3f1eb53564a4c7367.png)
+Beacon Manager provides even greater control over your beacons.
+
+- **Adding fake Beacon Beams**  
+  ![Fake beam adding](https://cdn.modrinth.com/data/EKfeICoL/images/dfa918f4d400944938f56c028ce3de51f7235371.png)
+Add fake Beacon Beams to any dimension, choose the name, coordinates and color freely.
+
+- **Beacon names**  
+![Name this beacon](https://cdn.modrinth.com/data/EKfeICoL/images/286da315902c4f5ddd769abc81635c69d923fdb5.png)
+A Name column in the manager. Click a name to edit or clear it. A magnifier in the Name header toggles name search. With it off, clicking Name sorts A to Z or Z to A, unnamed beacons last. Names are saved per server in the cache JSON.
+
+- **Beacons from all dimensions**  
+You see beacons from all dimensions on a server with the mod, not only the one you're in. Use the dimension filter to narrow the list.  A magnifier in the dimension header toggles name search. With it off, clicking it changes dimensions, the options are: All, Overworld, Nether and The End.
+
+- **Coordinates**  
+Clicking on X, Y or Z buttons allows to sort by ascending or descending order. Click a fake beam's coordinates to change X, Y and Z. It refuses if another beacon is already at that spot. 
+
+- **Real and Fake beacons**  
+Sort the Beacons by: All, only Fake or only Real.
+
+- **Beacon Status**  
+Sort the Beacons by their status: All, only Disabled or only Enabled. Both Fake and Real Beacon Beams can be Disabled or Enabled.
+
+- **Color Status**
+![Change the beam color](https://cdn.modrinth.com/data/EKfeICoL/images/b969b9756a894e785460aa416be33ae3f568a3f9.png)
+Real Beacons display color the color they output at each glass block. Fake Beacon Beams only support one color, that can be changed any time by clicking on the color block.
