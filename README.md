@@ -25,7 +25,7 @@ Tested on Minecraft 26.2 with `voxy-0.2.19-beta`, `DistantHorizons-3.2.0-b-26.2-
   Beacon beam sections and colors are retained and reproduced.
 
 - 🌐 **Multiplayer support**  
-  For the mod to work in multiplayer, both the server and the client must have the mod installed.
+  v1.2 Added client-side support, mod on the server side is optional, but is recommended to have for best user experience.
 
 ## Shader support
 
